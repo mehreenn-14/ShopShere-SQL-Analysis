@@ -1,409 +1,655 @@
 # ShopSphere E-commerce Analysis --- Findings
 
-## Purpose
+## Purpose and scope
 
-This document records the business question, SQL approach, result
-checkpoint, and business interpretation for each analysis.
+This document records the business question, SQL approach, workshop
+checkpoint, and business interpretation for the ShopSphere SQL project.
 
-**Important:** The figures below are checkpoint values transcribed from
-the workshop manual, not independently verified query outputs. Run the
-queries against the ShopSphere database before treating them as
-confirmed findings. Where the manual does not provide a full result, add
-the actual output and interpretation after running the query.
+The project uses PostgreSQL to analyse customers, orders, order items,
+and products. The approaches below follow the *SQL for Data Analysis ·
+Workshop Manual*.
 
-## Assumptions to confirm
+**Validation note:** The figures labelled *workshop checkpoint* are the
+expected values printed in the manual. They are reference values for
+checking query output; they should not be described as independently
+reproduced results unless the queries have actually been run against the
+supplied database.
 
-The SQL drafts accompanying this project make the following working
-assumptions:
-
--   `status = 'delivered'` is used as the valid/revenue-generating order
-    condition where a question requires valid orders.
--   Revenue is calculated as
-    `order_items.quantity * order_items.unit_price`.
--   The orders table contains `order_id`, `customer_id`, `order_date`,
-    and `status`.
--   The order-items table contains `order_id`, `product_id`, `quantity`,
-    and `unit_price`.
--   The products table contains `product_id`, `product_name`, and
-    `category`.
--   The customers table contains `customer_id`, `customer_name`,
-    `region`, and `segment`.
--   Q14's signup-year query assumes a customer signup date column.
-    Confirm its exact name in the schema.
--   Q20 uses an illustrative RFM segmentation rule. The workshop
-    explicitly allows different rules, provided they are documented.
-
-Confirm all column names and status definitions against
-`shopsphere_setup.sql`.
+**Schema assumption:** All column names used in the queries are assumed
+to be present in the relevant tables, as requested.
 
 ------------------------------------------------------------------------
 
-## Q1--Q9 --- Foundational analysis
+## Beginner tier (Q1--Q7)
 
-The supplied workshop excerpt begins at Q10, so it does not contain the
-full question wording or checkpoints for Q1--Q9. Add the verified
-findings from those queries here rather than inventing results.
+### Q1. Beginner question 1
 
-For each question, use this format:
+The supplied manual extract begins with the Q2 checkpoint and does not
+include the Q1 question, its guided steps, or its checkpoint. 
+Q2 taken as Q1 in the sql files. 
 
-### Q1. \[Business question\]
+### Q2. Which products sold the most units?
 
--   **SQL approach:** \[Tables, joins, filters, aggregates, or other
-    techniques.\]
--   **Result:** \[Verified figures and row count.\]
--   **Interpretation:** \[What the result means.\]
--   **Recommended action:** \[A practical business response.\]
+**Business purpose**
 
-Repeat for Q2--Q9. Include the product-pair finding from Q9 once
-verified.
+Identify the products with the highest unit sales to understand product
+demand and support inventory and merchandising decisions.
 
-------------------------------------------------------------------------
+**SQL approach**
 
-## Q10. Month-over-month revenue growth
+-   Aggregate `quantity` by product.
+-   Restrict the order items to the order statuses and date range
+    specified by the question.
+-   Join or group at product level as needed to report product
+    identifiers and sales volume.
+-   Sort by units sold in descending order.
 
-**Business purpose:** Track monthly revenue changes and identify periods
-of growth or decline.
+**Workshop checkpoint**
 
-**SQL approach:** A monthly-revenue CTE groups valid orders using
-`DATE_TRUNC('month', order_date)`. A self-join matches each month with
-the preceding month. A `LEFT JOIN` retains the first month even when no
-previous-month value exists.
+-   Expected result: **5 rows**
+-   First row: `product_id = 1`, `units_sold = 3418`
 
-**Workshop checkpoint:**
+**Interpretation**
 
--   Expected rows: 24
--   First month: `2024-07-01`
--   Revenue: `43908`
--   Previous-month revenue: `NULL`
--   Month-over-month growth: `NULL`
+Product 1 is the leading product by units sold in the checkpoint output.
+Unit volume is useful for understanding demand, but it is not the same
+as revenue or profit: a high-volume product may have a lower selling
+price or margin.
 
-**Interpretation:** The first month has no comparison month within the
-selected period, so its growth rate is undefined. Use the full monthly
-result to identify the strongest increases and decreases.
+**Validation note**
 
-**Alternative:** The manual notes that `LAG()` can be used instead of a
-self-join to retrieve the previous month's revenue.
+The available extract contains the Q2 checkpoint and a hint that order
+items can be filtered with
+`order_id IN (SELECT order_id FROM orders WHERE status IN (...))`. It
+does not show the full Q2 prompt or its exact date/status criteria, so
+those criteria should be taken from the original query instructions
+rather than guessed.
 
-**Recommended action:** Investigate months with substantial revenue
-changes and compare them with promotions, product availability, or
-seasonal demand.
+### Q3. Which customers haven't ordered in 90 days?
 
-------------------------------------------------------------------------
+**Business purpose**
 
-## Q11. Revenue by category across the quarters of 2025
+Create a target list for a win-back or re-engagement campaign.
 
-**Business purpose:** Identify categories that contribute most to
-revenue and reveal seasonal patterns.
+**SQL approach**
 
-**SQL approach:** Join `orders`, `order_items`, and `products`; filter
-to valid 2025 orders; group by category; and use conditional aggregation
-with `SUM(...) FILTER (WHERE EXTRACT(QUARTER FROM order_date) = n)` to
-produce quarterly columns.
+-   Group `orders` by `customer_id`.
+-   Use `MAX(order_date)` to find each customer's most recent order.
+-   Use `HAVING` to retain customers whose last order was before
+    `DATE '2026-07-01' - 90`.
+-   Calculate days since the last order and lifetime order count.
+-   Sort by days since last order, descending.
 
-**Workshop checkpoint:**
+**Workshop checkpoint**
 
--   Expected rows: 6
--   First category: `Electronics`
--   Q1: `241448`
--   Q2: `265218`
--   Q3: `323730`
--   Q4: `626111`
--   2025 total: `1456507`
+-   Expected result: **290 rows**
+-   First row: customer `1444`; last order `2025-03-19`; `469` days
+    since last order; `7` lifetime orders.
 
-**Interpretation:** The checkpoint indicates that Electronics has a
-substantial Q4 increase compared with its earlier quarters. Confirm the
-full category table before concluding whether this pattern is unique to
-Electronics.
+**Interpretation**
 
-**Recommended action:** Review Q4 inventory, campaign timing, and
-product availability for categories with strong seasonal increases.
+The output identifies customers whose most recent recorded purchase is
+at least 90 days old. The most lapsed customers appear first and can be
+prioritized for re-engagement.
 
-------------------------------------------------------------------------
+**Caveat**
 
-## Q12. Customers who spend more than the average customer
+Customers who have never ordered do not appear in `orders`, so this
+query cannot identify them. The manual addresses never-ordering
+customers separately in Q14.
 
-**Business purpose:** Measure revenue concentration among
-higher-spending customers.
+### Q4. How is our customer base split by region and segment?
 
-**SQL approach:** A CTE calculates lifetime spend per paying customer. A
-scalar subquery calculates average customer spend. The outer query
-counts customers above that average and calculates their share of total
-revenue.
+**Business purpose**
 
-**Workshop checkpoint:**
+Understand the distribution of customers across geographic regions and
+customer segments.
 
--   Expected rows: 1
--   Customers above average: `704`
--   Paying customers: `1840`
--   Average customer spend: `2352.29`
--   Share of revenue from above-average customers: `67.6%`
+**SQL approach**
 
-**Interpretation:** The checkpoint indicates that a subset of paying
-customers contributes a large share of revenue. The exact concentration
-should be interpreted alongside the distribution of customer spend.
+-   Group `customers` by `region` and `segment`.
+-   Count customers in each region-segment combination.
+-   Sort by region, then customer count descending.
+-   Optional extension: calculate each segment's share of its region
+    using `SUM(COUNT(*)) OVER (PARTITION BY region)`.
 
-**Recommended action:** Consider retention and loyalty initiatives for
-high-value customers while continuing to develop repeat-purchase
-opportunities among the wider customer base.
+**Workshop checkpoint**
 
-------------------------------------------------------------------------
+-   Expected result: **15 rows**
+-   First row: `region = Central`, `segment = Consumer`,
+    `customers = 431`.
 
-## Q13. Cancellation and return rates by region
+**Interpretation**
 
-**Business purpose:** Compare cancellation and return rates across
-regions to identify possible operational issues.
+The grouped counts show where each segment is concentrated. This can
+help marketing compare the size of target audiences across regions
+before planning campaigns.
 
-**SQL approach:** Join `orders` to `customers`, group by region, count
-all orders, and use conditional aggregation with `FILTER` to calculate
-cancellation and return percentages.
+### Q5. What does the order status breakdown look like?
 
-**Workshop checkpoint:**
+**Business purpose**
 
--   Expected rows: 5
--   First region: `South`
--   Orders: `5929`
--   Cancellation rate: `4.55%`
--   Return rate: `3.00%`
+Measure the distribution of orders by status. Cancelled and returned
+orders can create costs without contributing the same value as
+successfully completed orders.
 
-**Interpretation:** South has the highest cancellation rate in the
-workshop checkpoint ordering. Regional rates can help prioritise further
-investigation, but they do not by themselves explain why cancellations
-or returns occur.
+**SQL approach**
 
-**Recommended action:** Investigate fulfilment, delivery, and payment
-processes in regions with elevated rates.
+-   Group `orders` by `status`.
+-   Count orders in each status.
+-   Divide each status count by the total order count and multiply by
+    `100.0`.
+-   Round the percentage to one decimal place.
 
-------------------------------------------------------------------------
+**Workshop checkpoint**
 
-## Q14. Products never sold and customers who never ordered
+-   Expected result: **4 rows**
+-   First row: `status = delivered`, `orders = 22002`,
+    `pct_of_orders = 90.9`.
 
-**Business purpose:** Identify products with no recorded sales and
-registered customers with no recorded orders.
+**Interpretation**
 
-**SQL approach:**
+Delivered orders make up 90.9% of all orders in the checkpoint output.
+The remaining statuses account for a smaller share and should be
+examined to understand cancellation, return, and fulfilment outcomes.
 
--   For unsold products, use a `LEFT JOIN` from `products` to
-    `order_items` and retain rows where the matching order-item key is
-    `NULL`.
--   For customers with no orders, use `NOT EXISTS` against `orders`,
-    then group the results by signup year.
+### Q6. Which product categories have an average list price above \$30?
 
-**Workshop checkpoint for unsold products:**
+**Business purpose**
 
--   Expected main-result rows: 1
--   Product ID: `40`
--   Product: `Vintage Typewriter Ribbon`
--   Category: `Books`
+Identify categories positioned above the \$30 average list-price
+threshold.
 
-**Interpretation:** The checkpoint identifies a product with no matching
-order-item record. Customers who have never ordered form a separate
-analysis and should be reported by signup year.
+**SQL approach**
 
-**Recommended action:** Review whether unsold products should be
-promoted, repriced, restocked differently, or discontinued. Consider a
-targeted first-purchase campaign for registered non-buyers.
+-   Group `products` by `category`.
+-   Calculate `AVG(unit_price)` and `COUNT(*)`.
+-   Use `HAVING AVG(unit_price) > 30` to filter categories after
+    aggregation.
+-   Use the list price in `products`, not the charged price in
+    `order_items`.
 
-------------------------------------------------------------------------
+**Workshop checkpoint**
 
-## Q15. Rank customers by lifetime value within each region
+-   Expected result: **3 rows**
+-   First row: `category = Electronics`, `products = 8`,
+    `avg_list_price = 178.31`.
 
-**Business purpose:** Identify the highest-value customers in each
-region.
+**Interpretation**
 
-**SQL approach:** Calculate lifetime value per customer in a CTE, join
-the result to `customers`, and use
-`RANK() OVER (PARTITION BY region ORDER BY lifetime_value DESC)`.
-Calculate each customer's percentage of regional revenue using a
-windowed sum. Keep ranks of three or less.
+Electronics has an average list price well above the threshold in the
+first checkpoint row. The product count provides context for the average
+and helps avoid interpreting a category average without knowing how many
+products contribute to it.
 
-**Workshop checkpoint:**
+### Q7. How often were promo codes used in 2025, and which ones?
 
--   Expected rows: 15
--   First region: `Central`
--   Region rank: `1`
--   Customer ID: `3`
--   Customer name: `Amna Nawaz`
--   Lifetime value: `23777.90`
--   Share of regional revenue: `1.57%`
+**Business purpose**
 
-**Interpretation:** The result identifies leading customers within each
-region rather than ranking customers across the entire business.
-`RANK()` preserves ties, so a region may return more than three
-customers.
+Measure promotion usage because discounts can affect revenue margins.
 
-**Recommended action:** Use regional rankings to guide
-account-management attention and customer-retention activity.
+**SQL approach**
+
+-   Filter orders to the half-open date range from `2025-01-01`
+    inclusive to `2026-01-01` exclusive.
+-   Group by `COALESCE(promo_code, 'No promo')`.
+-   Use `COUNT(*)` so orders with a `NULL` promo code are included in
+    the no-promo group.
+-   Calculate each group's percentage of all 2025 orders.
+
+**Workshop checkpoint**
+
+-   Expected result: **5 rows**
+-   First row: `promo_code = No promo`, `orders = 8996`,
+    `pct_of_2025_orders = 79.9`.
+
+**Interpretation**
+
+In the checkpoint output, 79.9% of 2025 orders used no promo code. This
+indicates that most orders were not associated with a recorded
+promotion. The remaining rows show the relative usage of the listed
+codes.
 
 ------------------------------------------------------------------------
 
-## Q16. Rolling three-month average revenue
+## Intermediate tier (Q8--Q14)
 
-**Business purpose:** Smooth monthly revenue fluctuations to make the
-underlying trend easier to interpret.
+### Q8. What's the average order value per customer segment?
 
-**SQL approach:** Reuse the monthly revenue CTE from Q10 and calculate
-`AVG(revenue)` over an ordered window containing the current month and
-the two preceding rows. Add a matching windowed `COUNT(*)` to show the
-number of months used.
+**Business purpose**
 
-**Workshop checkpoint:**
+Compare average order value (AOV) across customer segments to inform
+acquisition and marketing-spend decisions.
 
--   Expected rows: 24
--   First month: `2024-07-01`
--   Revenue: `43908`
--   Rolling three-month average: `43908`
--   Months in window: `1`
+**SQL approach**
 
-**Interpretation:** The first two months have fewer than three
-observations in their rolling average. The third month onward uses a
-full three-month window, assuming no missing months.
+-   Build a CTE at **order grain**, with one row per valid order.
+-   Calculate order value as `SUM(quantity * unit_price)`.
+-   Join the order-level result to `customers` to attach the segment.
+-   Group by segment and calculate order count, total revenue, and
+    average order value.
 
-**Recommended action:** Use the rolling average alongside raw monthly
-revenue to distinguish sustained trends from short-term fluctuations.
+**Workshop checkpoint**
+
+-   Expected result: **3 rows**
+-   First row: `segment = Small Business`, `orders = 5230`,
+    `revenue = 1052080`, `avg_order_value = 201.16`.
+
+**Interpretation**
+
+The Small Business segment has an average order value of \$201.16 in the
+first checkpoint row. Aggregating to one row per order before
+calculating the average is essential: averaging individual order-item
+lines would calculate average line value, not average order value.
+
+### Q9. Which products are frequently bought together?
+
+**Business purpose**
+
+Find product combinations that commonly occur in the same order. These
+pairs can inform "customers also bought" recommendations and bundle
+offers.
+
+**SQL approach**
+
+-   Self-join `order_items` to itself using the same `order_id`.
+-   Use `a.product_id < b.product_id` so each pair is counted once and a
+    product is not paired with itself.
+-   Join `products` twice to retrieve both product names.
+-   Group by the product pair, count co-occurrences, sort descending,
+    and return the top 10.
+
+**Workshop checkpoint**
+
+-   Expected result: **10 rows**
+-   First row: `Wireless Earbuds` + `Earbud Charging Case`, ordered
+    together **678** times.
+
+**Interpretation**
+
+The leading pair combines a device with its accessory. This is a
+practical cross-selling and bundling opportunity. The self-join
+condition prevents duplicate A--B and B--A rows.
+
+### Q10. What's the month-over-month revenue growth?
+
+**Business purpose**
+
+Track monthly revenue and identify changes in performance over time.
+
+**SQL approach**
+
+-   Create a monthly CTE using `DATE_TRUNC('month', order_date)`.
+-   Calculate monthly revenue from valid orders and order-item values.
+-   Self-join the monthly result so each current month is matched with
+    the preceding month.
+-   Use a `LEFT JOIN` to preserve the first month.
+-   Calculate growth as
+    `100.0 * (current revenue - previous revenue) / previous revenue`.
+-   `LAG(revenue)` is an alternative window-function approach.
+
+**Workshop checkpoint**
+
+-   Expected result: **24 rows**
+-   First row: month `2024-07-01`; revenue `43908`; previous-month
+    revenue `NULL`; growth `NULL`.
+
+**Interpretation**
+
+The first month has no previous month within the analysis period, so its
+previous-month revenue and growth are correctly `NULL`. The manual's
+overall summary reports revenue rising from \$43.9k in July 2024 to
+\$384.1k in June 2026, with strong Q4 seasonality.
+
+### Q11. How did revenue by category evolve across the quarters of 2025?
+
+**Business purpose**
+
+Compare category performance across the four quarters and identify
+seasonal patterns.
+
+**SQL approach**
+
+-   Join `orders`, `order_items`, and `products`.
+-   Filter to valid orders in calendar year 2025.
+-   Group by product category.
+-   Use conditional aggregation with
+    `SUM(...) FILTER (WHERE EXTRACT(QUARTER FROM order_date) = n)` to
+    create Q1--Q4 columns.
+-   Calculate total 2025 revenue for each category.
+
+**Workshop checkpoint**
+
+-   Expected result: **6 rows**
+-   First row: `category = Electronics`; Q1 `241448`; Q2 `265218`; Q3
+    `323730`; Q4 `626111`; `total_2025 = 1456507`.
+
+**Interpretation**
+
+Electronics revenue increases across the first three quarters and rises
+substantially in Q4 in the checkpoint output. This supports the manual's
+emphasis on a strong fourth-quarter seasonal peak.
+
+### Q12. Which customers spend more than the average customer?
+
+**Business purpose**
+
+Measure how concentrated revenue is among higher-spending customers.
+
+**SQL approach**
+
+-   Create a CTE containing lifetime spend per paying customer.
+-   Calculate the average customer spend with a scalar subquery over
+    that CTE.
+-   Count customers whose lifetime spend exceeds the average.
+-   Calculate the above-average customers' share of total revenue.
+-   Optionally show the top 10 customers as an appendix.
+
+**Workshop checkpoint**
+
+-   Expected result: **1 row**
+-   `customers_above_avg = 704`
+-   `paying_customers = 1840`
+-   `avg_customer_spend = 2352.29`
+-   `pct_of_revenue = 67.6`
+
+**Interpretation**
+
+The 704 above-average customers represent approximately 38.3% of the
+1,840 paying customers, while contributing 67.6% of revenue. This
+indicates that revenue is concentrated among a smaller portion of the
+paying customer base.
+
+### Q13. Do cancellation and return rates differ by region?
+
+**Business purpose**
+
+Identify regional differences in cancellations and returns that may
+point to delivery, payment, or service issues.
+
+**SQL approach**
+
+-   Join `orders` to `customers` to attach each customer's region.
+-   Group by region.
+-   Count total orders.
+-   Use conditional aggregation, such as
+    `COUNT(*) FILTER (WHERE status = 'cancelled')`, to count
+    cancellations and returns.
+-   Divide each conditional count by the regional order count and
+    multiply by 100.
+-   Sort by cancellation rate.
+
+**Workshop checkpoint**
+
+-   Expected result: **5 rows**
+-   First row: `region = South`; `orders = 5929`;
+    `cancel_rate_pct = 4.55`; `return_rate_pct = 3.00`.
+
+**Interpretation**
+
+The South region has a 4.55% cancellation rate and a 3.00% return rate
+in the first checkpoint row. These rates provide a starting point for
+regional comparison; they do not by themselves establish the cause of
+the cancellations or returns.
+
+### Q14. Which products have never sold, and which customers have never ordered?
+
+**Business purpose**
+
+Identify unsold products that may represent dead stock and registered
+customers who have not yet made a purchase.
+
+**SQL approach**
+
+**Products that have never sold** - Start from `products`. - `LEFT JOIN`
+to `order_items`. - Keep products where the matching `order_items` row
+is `NULL`.
+
+**Customers who have never ordered** - Start from `customers`. - Use
+`NOT EXISTS` to retain customers for whom no matching order exists. -
+Group the result by signup year.
+
+**Workshop checkpoint**
+
+-   Products result: **1 row**
+-   `product_id = 40`; `product_name = Vintage Typewriter Ribbon`;
+    `category = Books`.
+
+**Interpretation**
+
+The checkpoint identifies one product with no matching order-item
+record: Vintage Typewriter Ribbon. The customer query separately
+identifies registered non-buyers by signup year. An inner join would not
+work for either anti-join task because the target records are precisely
+those without a match.
 
 ------------------------------------------------------------------------
 
-## Q17. Customer time gap between orders
+## Advanced tier (Q15--Q20)
 
-**Business purpose:** Understand customer purchase cadence and the time
-between repeat orders.
+### Q15. Rank customers by lifetime value within each region.
 
-**SQL approach:** Use `LAG()` partitioned by customer and ordered by
-order date and order ID to calculate the number of days since the
-previous order. Aggregate the gaps per customer, retaining customers
-with at least five orders. A separate summary calculates average and
-median gaps by customer segment.
+**Business purpose**
 
-**Workshop checkpoint for the customer-level result:**
+Identify the highest-value customers within each region so
+account-management efforts can be prioritized locally.
 
--   Expected rows: 1,778
--   First customer ID: `10`
--   Orders: `54`
--   Average gap: `0.8` days
--   Longest gap: `3` days
+**SQL approach**
 
-**Interpretation:** The customer-level results describe how frequently
-customers place orders. The first order for each customer has no
-preceding order and therefore has a `NULL` gap. `AVG()` ignores that
-`NULL`, while `COUNT(*)` does not; count non-NULL gaps when counting
-intervals.
+-   Create an LTV CTE with lifetime value per customer from valid
+    orders.
+-   Join the result to `customers` to attach region and customer name.
+-   Use `RANK() OVER (PARTITION BY region ORDER BY lifetime_value DESC)`
+    to rank customers within each region.
+-   Calculate each customer's share of regional revenue with a windowed
+    `SUM`.
+-   Keep rows with regional rank less than or equal to 3.
 
-**Recommended action:** Use segment-level purchase intervals to inform
-reminder timing and repeat-purchase campaigns.
+**Workshop checkpoint**
+
+-   Expected result: **15 rows**
+-   First row: `region = Central`; `region_rank = 1`; `customer_id = 3`;
+    `customer_name = Amna Nawaz`; `lifetime_value = 23777.90`;
+    `pct_of_region = 1.57`.
+
+**Interpretation**
+
+The top-ranked Central customer has a lifetime value of \$23,777.90 and
+contributes 1.57% of that region's revenue. `RANK()` is appropriate
+because it preserves ties; as a result, a region can return more than
+three customers if multiple customers share a rank.
+
+### Q16. Calculate a rolling 3-month average of revenue.
+
+**Business purpose**
+
+Smooth monthly revenue fluctuations to make the underlying trend easier
+to interpret.
+
+**SQL approach**
+
+-   Reuse the monthly revenue CTE from Q10.
+-   Calculate
+    `AVG(revenue) OVER (ORDER BY month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)`.
+-   Add `COUNT(*) OVER` using the same frame to show how many months
+    contribute to each rolling average.
+
+**Workshop checkpoint**
+
+-   Expected result: **24 rows**
+-   First row: month `2024-07-01`; revenue `43908`;
+    `rolling_3m_avg = 43908`; `months_in_window = 1`.
+
+**Interpretation**
+
+The first row's rolling average equals its own revenue because only one
+month is available in the frame. The first two rows use fewer than three
+months; subsequent rows use a full three-month window.
+
+**Caveat**
+
+The manual states that every month in this dataset has data. In a
+different dataset, missing months should be filled using a calendar
+table before applying a `ROWS` frame, otherwise the frame may span
+non-consecutive calendar months.
+
+### Q17. Find each customer's time gap between orders.
+
+**Business purpose**
+
+Understand customer purchase cadence and estimate when a reminder may be
+timely.
+
+**SQL approach**
+
+-   Use `LAG(order_date)` partitioned by customer and ordered by
+    `order_date, order_id`.
+-   Calculate the date difference from the previous order for each
+    customer.
+-   Aggregate per customer to get order count, average gap, and longest
+    gap.
+-   Keep customers with at least five orders.
+-   Summarize average and median gaps by segment using
+    `PERCENTILE_CONT(0.5)`.
+
+**Workshop checkpoint**
+
+-   Customer-level result: **1,778 rows**
+-   First row: `customer_id = 10`; `orders = 54`; `avg_gap_days = 0.8`;
+    `longest_gap_days = 3`.
+
+**Interpretation**
+
+Customer 10 has a high purchase frequency in the checkpoint output, with
+an average gap of less than one day and a longest gap of three days.
+Segment-level average and median gaps can help distinguish frequent
+buyers from customers who may need a reminder.
+
+**Technical note**
+
+The first order for each customer has no previous order, so its gap is
+`NULL`. `AVG` ignores `NULL`, while `COUNT(*)` does not; use
+`COUNT(days_since_prev)` when counting actual gaps.
+
+### Q18. What share of new customers buy again within 90 days?
+
+**Business purpose**
+
+Measure early repeat purchasing by first-order cohort.
+
+**SQL approach**
+
+-   For each customer's orders, calculate `ROW_NUMBER()` and
+    `LEAD(order_date)` over the customer's order history.
+-   Keep the first order (`seq = 1`) to obtain one record per customer
+    with their first and second order dates.
+-   Group customers by the quarter of their first order.
+-   Count customers whose next order occurred within 90 days.
+-   Exclude cohorts that have not had a full 90-day observation window.
+
+**Workshop checkpoint**
+
+-   Expected result: **7 rows**
+-   First row: `cohort = 2024-Q3`; `new_customers = 525`;
+    `repeat_within_90d = 367`; `repeat_rate_pct = 69.9`.
+
+**Interpretation**
+
+In the 2024-Q3 cohort, 69.9% of new customers made another purchase
+within 90 days. Excluding recent cohorts is important because those
+customers have not had enough time to complete the full observation
+window.
+
+### Q19. What is each product's revenue rank and share within its category?
+
+**Business purpose**
+
+Identify leading products within each category and understand how much
+category revenue is concentrated in the top products.
+
+**SQL approach**
+
+-   Create a CTE with revenue per product.
+-   Use
+    `DENSE_RANK() OVER (PARTITION BY category ORDER BY revenue DESC)` to
+    rank products within their category.
+-   Calculate each product's percentage of category revenue using a
+    partitioned window sum.
+-   Calculate cumulative revenue share using an ordered window sum.
+
+**Workshop checkpoint**
+
+-   Expected result: **39 rows**
+-   First row: `category = Beauty`; `rank_in_category = 1`;
+    `product_name = Perfume 100ml`; `revenue = 79834`;
+    `pct_of_category = 39.2`; `cumulative_pct = 39.2`.
+
+**Interpretation**
+
+Perfume 100ml is the leading Beauty product in the checkpoint output and
+contributes 39.2% of category revenue. The cumulative share provides a
+Pareto-style view of how quickly revenue accumulates across ranked
+products.
+
+### Q20. Segment customers with an RFM model.
+
+**Business purpose**
+
+Create explainable customer segments using Recency, Frequency, and
+Monetary value to support differentiated customer engagement.
+
+**SQL approach**
+
+-   Build a base CTE with one row per customer:
+    -   **Recency:** days since the customer's last order before 1 July
+        2026.
+    -   **Frequency:** number of distinct orders.
+    -   **Monetary:** total revenue.
+-   Use `NTILE(4)` to assign quartile scores for each measure.
+-   Score recency in descending order so a score of 4 represents more
+    recent purchasing, as directed by the manual.
+-   Use a `CASE` expression to map score combinations to named segments.
+-   Aggregate by segment to report customer count, average recency,
+    average order count, average spend, and revenue share.
+
+**Workshop checkpoint**
+
+-   Expected result: **6 rows**
+-   First row: `rfm_segment = 1 Champions`; `customers = 213`;
+    `avg_recency_days = 4`; `avg_orders = 21.5`; `avg_spend = 4434`;
+    `pct_of_revenue = 21.8`.
+
+**Interpretation**
+
+The Champions segment contains 213 customers in the checkpoint output.
+Their average recency is four days, average order count is 21.5, and
+average spend is 4,434. Together, they contribute 21.8% of revenue.
+
+**Assumption**
+
+The workshop manual explicitly states that there is no single correct
+set of RFM segment rules. The exact `CASE` mapping should therefore be
+documented in the SQL and interpreted consistently. The six-row
+checkpoint is a validation target for the chosen segmentation.
 
 ------------------------------------------------------------------------
 
-## Q18. Share of new customers who buy again within 90 days
+## Overall business takeaways
 
-**Business purpose:** Measure early repeat purchasing among new
-customers.
+The workshop manual's supplied README summary highlights five broader
+conclusions:
 
-**SQL approach:** Use `ROW_NUMBER()` to identify each customer's first
-order and `LEAD()` to retrieve the next order date. Group first orders
-into quarterly cohorts, count customers with a subsequent order within
-90 days, and exclude cohorts that have not had a complete 90-day
-observation window.
+1.  Revenue grew substantially over the analysed period, from \$43.9k in
+    July 2024 to \$384.1k in June 2026, and showed a strong Q4 seasonal
+    pattern.
+2.  Electronics was the largest 2025 revenue contributor at 71%; the
+    14-inch Laptop accounted for 54% of Electronics revenue.
+3.  Frequently bought-together pairs were device-and-accessory
+    combinations, which point to potential bundle and cross-selling
+    opportunities.
+4.  Revenue was concentrated among a subset of customers: 38% generated
+    68% of revenue. The manual also identifies 204 high-value customers
+    at risk of churn.
+5.  The median gap between orders was approximately 20 days, which can
+    inform reminder timing.
 
-**Workshop checkpoint:**
-
--   Expected rows: 7
--   First cohort: `2024-Q3`
--   New customers: `525`
--   Repeat purchases within 90 days: `367`
--   Repeat rate: `69.9%`
-
-**Interpretation:** The checkpoint indicates that approximately seven in
-ten customers in the first cohort placed another order within 90 days.
-Cohorts need a complete observation window to avoid understating repeat
-rates.
-
-**Recommended action:** Compare repeat rates across cohorts and
-investigate which onboarding or post-purchase activities may support
-second purchases.
-
-------------------------------------------------------------------------
-
-## Q19. Product revenue rank and share within category
-
-**Business purpose:** Identify each category's highest-revenue products
-and understand how concentrated category revenue is.
-
-**SQL approach:** Calculate revenue per product in a CTE. Use
-`DENSE_RANK()` to rank products within each category, a windowed `SUM()`
-to calculate each product's share of category revenue, and a cumulative
-windowed sum to calculate running share.
-
-**Workshop checkpoint:**
-
--   Expected rows: 39
--   First category: `Beauty`
--   First product: `Perfume 100ml`
--   Revenue: `79834`
--   Rank within category: `1`
--   Share of category revenue: `39.2%`
--   Cumulative share: `39.2%`
-
-**Interpretation:** The checkpoint shows that Perfume 100ml contributes
-39.2% of Beauty revenue. The cumulative share helps identify how much of
-a category's revenue is generated by its highest-performing products.
-
-**Recommended action:** Prioritise availability and performance
-monitoring for category-leading products, while reviewing the long tail
-for opportunities to improve assortment.
-
-------------------------------------------------------------------------
-
-## Q20. RFM customer segmentation
-
-**Business purpose:** Segment customers using Recency, Frequency, and
-Monetary value.
-
-**SQL approach:**
-
-1.  Calculate each customer's recency, frequency, and monetary value in
-    a base CTE.
-2.  Use `NTILE(4)` to assign quartile scores.
-3.  Use a `CASE` expression to assign named customer segments.
-4.  Summarise customer counts, average recency, average frequency,
-    average spend, and revenue share by segment.
-
-**Segmentation rules used:** Document the exact `CASE` conditions from
-the final SQL query here. The workshop allows different rules, so the
-chosen definitions must be explicit and consistently applied.
-
-**Workshop checkpoint:**
-
--   Expected rows: 6
--   First segment: `1 Champions`
--   Customers: `213`
--   Average recency: `4` days
--   Average orders: `21.5`
--   Average spend: `4434`
--   Share of revenue: `21.8%`
-
-**Interpretation:** RFM combines how recently a customer purchased, how
-often they purchase, and how much they spend. The named segments help
-translate these measures into groups that can be targeted with different
-retention or reactivation strategies.
-
-**Recommended action:** Prioritise retention for Champions, nurture
-promising newer customers, and design reactivation campaigns for
-customers whose recency score is low.
-
-------------------------------------------------------------------------
-
-## Overall conclusion
-
-The questions in this project demonstrate how SQL can turn transactional
-e-commerce data into business insights about revenue, products, regions,
-and customer behaviour.
-
-The strongest submission will connect each verified result to a business
-implication and a practical action. Before final submission:
-
--   Replace any unverified checkpoint with the actual query output.
--   Add the completed Q1--Q9 findings.
--   Confirm the order-status and revenue assumptions.
--   Document the RFM scoring and segment definitions.
--   Ensure each SQL file runs successfully against the supplied
-    database.
