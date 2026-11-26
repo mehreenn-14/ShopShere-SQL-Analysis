@@ -1,1 +1,0 @@
-# ShopShere-SQL-Analysis
